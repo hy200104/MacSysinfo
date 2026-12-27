@@ -5,6 +5,7 @@ import MonitorCore
 /// The popover content: a compact, native-looking live dashboard.
 struct MonitorView: View {
     @ObservedObject var model: MonitorModel
+    let onSettings: () -> Void
     let onQuit: () -> Void
 
     private let panelWidth: CGFloat = 348
@@ -38,12 +39,22 @@ struct MonitorView: View {
                 Circle()
                     .fill(Color.green)
                     .frame(width: 6, height: 6)
-                Text("实时")
+            Text("实时")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("实时刷新")
+            Button(action: onSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("菜单栏显示设置")
+            .accessibilityLabel("菜单栏显示设置")
         }
     }
 
@@ -91,8 +102,11 @@ struct MonitorView: View {
             MetricRow(title: "充电器输入功率",
                       value: SensorFormat.watts(snapshot.chargerInputPowerW))
             Divider().opacity(0.5)
-            MetricRow(title: "电池输出电流",
-                      value: SensorFormat.amps(snapshot.batteryOutputCurrentA, signed: true))
+            MetricRow(title: "电池输出功率",
+                      value: SensorFormat.watts(snapshot.batteryOutputPowerW, signed: true))
+            Divider().opacity(0.5)
+            MetricRow(title: "整机功耗",
+                      value: SensorFormat.watts(snapshot.systemTotalPowerW))
             Divider().opacity(0.5)
             batteryLegend(snapshot)
         }
@@ -110,13 +124,13 @@ struct MonitorView: View {
 
         switch state {
         case .idle:
-            (text, symbol, tint) = ("当前无充放电流", "minus.circle", Color.secondary)
+            (text, symbol, tint) = ("电池当前未输出功率", "minus.circle", Color.secondary)
         case .discharging:
-            (text, symbol, tint) = ("电池正在放电", "arrow.up.right.circle.fill", Color.orange)
+            (text, symbol, tint) = ("电池正在供电", "arrow.up.right.circle.fill", Color.orange)
         case .charging:
-            (text, symbol, tint) = ("电池正在充电（电流流入）", "bolt.circle.fill", Color.green)
+            (text, symbol, tint) = ("电池正在充电（功率流入）", "bolt.circle.fill", Color.green)
         case .unavailable:
-            (text, symbol, tint) = ("未读取到电池电流", "questionmark.circle", Color.secondary)
+            (text, symbol, tint) = ("未读取到电池功率", "questionmark.circle", Color.secondary)
         }
 
         return HStack(spacing: 5) {
@@ -127,7 +141,7 @@ struct MonitorView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 6)
-            Text("正值放电 · 负值充电")
+            Text("正值供电 · 负值充电")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
@@ -181,7 +195,7 @@ struct MonitorView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text("仅显示当前读数，不记录日志或历史")
+            Text("读数仅保存在内存中；仅菜单栏显示选择会被保存")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

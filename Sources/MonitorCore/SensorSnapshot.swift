@@ -47,28 +47,38 @@ public struct SensorSnapshot: Equatable, Sendable {
     public let fans: [FanReading]
     public let chargerInputCurrentA: Double?
     public let chargerInputPowerW: Double?
-    /// Positive = battery supplying the system (discharging).
-    /// Negative = current flowing into the battery (charging).
-    public let batteryOutputCurrentA: Double?
+    /// Battery output power in watts. Positive = battery supplying the
+    /// system (discharging); negative = power flowing into the battery.
+    public let batteryOutputPowerW: Double?
+    /// Whole-machine power draw in watts (`PSTR`): power the Mac takes from
+    /// the charger and the battery, not counting power going into the battery.
+    public let systemTotalPowerW: Double?
 
     public init(socTemperatureC: Double?,
                 socTemperatureKey: String?,
                 fans: [FanReading],
                 chargerInputCurrentA: Double?,
                 chargerInputPowerW: Double?,
-                batteryOutputCurrentA: Double?) {
+                batteryOutputPowerW: Double?,
+                systemTotalPowerW: Double?) {
         self.socTemperatureC = socTemperatureC
         self.socTemperatureKey = socTemperatureKey
         self.fans = fans
         self.chargerInputCurrentA = chargerInputCurrentA
         self.chargerInputPowerW = chargerInputPowerW
-        self.batteryOutputCurrentA = batteryOutputCurrentA
+        self.batteryOutputPowerW = batteryOutputPowerW
+        self.systemTotalPowerW = systemTotalPowerW
     }
 
     public var batteryFlowState: BatteryFlowState {
-        guard let current = batteryOutputCurrentA else { return .unavailable }
-        if current > 0 { return .discharging }
-        if current < 0 { return .charging }
+        guard let power = batteryOutputPowerW else { return .unavailable }
+        if power > 0 { return .discharging }
+        if power < 0 { return .charging }
         return .idle
+    }
+
+    /// Highest valid fan duty percentage across all detected fans.
+    public var peakFanPercentage: Int? {
+        fans.compactMap(\.percentage).max()
     }
 }

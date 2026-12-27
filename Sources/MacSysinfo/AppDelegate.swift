@@ -9,9 +9,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var timer: Timer?
     private let model = MonitorModel()
 
+    private let defaults: UserDefaults
+    private var settings: MenuBarSettings
+    private lazy var settingsStore = MenuBarSettingsStore(initial: settings) { [weak self] next in
+        self?.applySettings(next)
+    }
+    private var settingsWindow: NSWindow?
+
     private static let refreshInterval: TimeInterval = 1.0
     private static let menuBarFont = NSFont.monospacedDigitSystemFont(
         ofSize: NSFont.systemFontSize - 1, weight: .medium)
+
+    override init() {
+        defaults = .standard
+        // Only the menu bar selection is persisted; readings stay in memory.
+        settings = MenuBarSettings.decode(defaults.stringArray(forKey: MenuBarSettings.defaultsKey))
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureStatusItem()
@@ -38,23 +52,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = icon
             button.imagePosition = .imageLeading
             button.font = AppDelegate.menuBarFont
-            button.title = SensorFormat.menuBarTemperature(model.snapshot.socTemperatureC)
-            button.toolTip = "MacSysinfo — 点击查看温度、风扇与电源读数"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         statusItem = item
+        updateMenuBarTitle()
     }
 
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
 
-        let rootView = MonitorView(model: model, onQuit: {
-            NSApp.terminate(nil)
-        })
+        let rootView = MonitorView(
+            model: model,
+            onSettings: { [weak self] in self?.openSettings() },
+            onQuit: { NSApp.terminate(nil) })
         let hosting = NSHostingController(rootView: rootView)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
@@ -62,11 +76,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateMenuBarTitle() {
         guard let button = statusItem?.button else { return }
-        let temperature = model.snapshot.socTemperatureC
-        button.title = SensorFormat.menuBarTemperature(temperature)
-        button.toolTip = temperature.map {
-            "SoC 温度 \(SensorFormat.temperatureCelsius($0)) — 点击查看详情"
-        } ?? "MacSysinfo — 点击查看详情"
+        let snapshot = model.snapshot
+        let title = settings.title(for: snapshot)
+        button.title = title
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button.toolTip = settings.tooltip(for: snapshot)
+    }
+
+    // MARK: - Settings
+
+    private func applySettings(_ next: MenuBarSettings) {
+        settings = next
+        defaults.set(next.encoded, forKey: MenuBarSettings.defaultsKey)
+        updateMenuBarTitle()
+    }
+
+    private func openSettings() {
+        popover.performClose(nil)
+        let window = settingsWindow ?? makeSettingsWindow()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func makeSettingsWindow() -> NSWindow {
+        let root = SettingsView(
+            store: settingsStore,
+            model: model,
+            onClose: { [weak self] in self?.settingsWindow?.performClose(nil) })
+        let hosting = NSHostingController(rootView: root)
+        hosting.sizingOptions = [.preferredContentSize]
+
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "MacSysinfo 设置"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        settingsWindow = window
+        return window
     }
 
     // MARK: - Refresh loop (in-memory only)
@@ -111,6 +157,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showContextMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
+
+        let settingsItem = NSMenuItem(title: "设置…",
+                                      action: #selector(openSettingsFromMenu),
+                                      keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        menu.addItem(.separator())
+
         let quit = NSMenuItem(title: "退出 MacSysinfo",
                               action: #selector(quit),
                               keyEquivalent: "q")
@@ -121,6 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.popUp(positioning: nil,
                    at: NSPoint(x: 0, y: button.bounds.height + 4),
                    in: button)
+    }
+
+    @objc private func openSettingsFromMenu() {
+        openSettings()
     }
 
     @objc private func quit() {

@@ -6,7 +6,10 @@ import Foundation
 ///   SoC temperature     TCDX ("SoC Die Max"), falls back to TCMz / TCMb
 ///   Fans                FNum count, F<n>Ac actual RPM, F<n>Mx maximum RPM
 ///   Charger input       ID0R current (A), PDTR input power (W)
-///   Battery current     B0AC signed mA; positive = charging into battery
+///   Battery power       B0AC signed mA (positive = charging into battery)
+///                       times B0AV battery voltage (mV), sign inverted so
+///                       positive = supplying the system. Falls back to PPBR.
+///   System power        PSTR (W); falls back to PDTR + PPBR
 public final class SensorSampler {
     private let source: SMCReading
 
@@ -22,14 +25,8 @@ public final class SensorSampler {
         let fans = readFans()
         let inputCurrent = finite(source.readFloat("ID0R")).map { Double($0) }
         let inputPower = finite(source.readFloat("PDTR")).map { Double($0) }
-
-        var batteryOutput: Double?
-        if let rawMilliamps = source.readS16("B0AC") {
-            // B0AC is positive while charging into the battery. The UI reports
-            // battery *output*, so the sign is inverted.
-            let amps = -Double(rawMilliamps) / 1000.0
-            batteryOutput = amps == 0 ? 0 : amps
-        }
+        let batteryOutputPower = readBatteryOutputPower()
+        let systemTotalPower = readSystemTotalPower(chargerInputPower: inputPower)
 
         return SensorSnapshot(
             socTemperatureC: temperature,
@@ -37,8 +34,41 @@ public final class SensorSampler {
             fans: fans,
             chargerInputCurrentA: normalizedZero(inputCurrent),
             chargerInputPowerW: normalizedZero(inputPower),
-            batteryOutputCurrentA: batteryOutput
+            batteryOutputPowerW: batteryOutputPower,
+            systemTotalPowerW: systemTotalPower
         )
+    }
+
+    /// Battery output power in watts, positive while the battery supplies the
+    /// system. `B0AC` is positive while charging into the battery and `B0AV` is
+    /// the battery voltage in millivolts, so output power is
+    /// `-(B0AC / 1000) × (B0AV / 1000)`. On Macs without `B0AC`, the SMC's
+    /// direct `PPBR` power reading is used instead. A zero `B0AC` means the
+    /// battery is idle and is reported as exactly 0 W.
+    private func readBatteryOutputPower() -> Double? {
+        if let rawMilliamps = source.readS16("B0AC") {
+            if rawMilliamps == 0 { return 0 }
+            if let rawMillivolts = source.readU16("B0AV") {
+                let amps = -Double(rawMilliamps) / 1000.0
+                let volts = Double(rawMillivolts) / 1000.0
+                return normalizedZero(amps * volts)
+            }
+        }
+        return normalizedZero(finite(source.readFloat("PPBR")).map { Double($0) })
+    }
+
+    /// Whole-machine power draw in watts: `PSTR` is the power the Mac consumes
+    /// from the charger and the battery (excluding power going into the
+    /// battery). If a Mac does not expose `PSTR`, estimate with `PDTR + PPBR`.
+    private func readSystemTotalPower(chargerInputPower: Double?) -> Double? {
+        if let pstr = finite(source.readFloat("PSTR")) {
+            return normalizedZero(Double(pstr))
+        }
+        guard let charger = chargerInputPower,
+              let battery = finite(source.readFloat("PPBR")) else {
+            return nil
+        }
+        return normalizedZero(charger + Double(battery))
     }
 
     private func readSoCTemperature() -> (Double?, String?) {

@@ -50,22 +50,60 @@ checkEqual(FanReading.percentage(actualRPM: 1000, maxRPM: nil), nil, "missing ma
 checkEqual(FanReading.percentage(actualRPM: .nan, maxRPM: 4296), nil, "NaN rejected")
 checkEqual(FanReading.percentage(actualRPM: .infinity, maxRPM: 4296), nil, "infinite rejected")
 
-// MARK: - Battery sign convention
+// MARK: - Battery output power (W)
 
 checkEqual(BatteryFlowState.idle, BatteryFlowState.idle, "enum sanity")
 
-func batteryOutput(mA: Int16?) -> Double? {
+let batteryVoltageMillivolts: UInt16 = 11654
+
+/// Builds a snapshot from B0AC (mA, positive = charging), B0AV (mV) and PPBR (W).
+func batteryPower(mA: Int16?, millivolts: UInt16? = batteryVoltageMillivolts,
+                  ppbr: Float? = nil, pstr: Float? = nil, pdtr: Float? = nil) -> SensorSnapshot {
     let fake = FakeSMC()
     fake.s16s["B0AC"] = mA
-    return SensorSampler(source: fake).sample().batteryOutputCurrentA
+    fake.u16s["B0AV"] = millivolts
+    fake.floats["PPBR"] = ppbr
+    fake.floats["PSTR"] = pstr
+    fake.floats["PDTR"] = pdtr
+    return SensorSampler(source: fake).sample()
 }
 
-checkEqual(batteryOutput(mA: 0), 0.0, "zero mA gives zero amps")
-checkEqual(batteryOutput(mA: nil), nil, "missing B0AC gives nil")
-checkEqual(batteryOutput(mA: 315), -0.315, "charging (+mA) is negative output")
-checkEqual(batteryOutput(mA: -257), 0.257, "discharging (-mA) is positive output")
-checkEqual(batteryOutput(mA: Int16.min), 32.768, "Int16.min negates cleanly")
-checkEqual(batteryOutput(mA: Int16.max), -32.767, "Int16.max negated")
+checkEqual(batteryPower(mA: 0).batteryOutputPowerW, 0.0, "zero mA gives exactly zero watts")
+checkEqual(batteryPower(mA: 0).batteryFlowState, .idle, "zero mA is idle even if PPBR is noisy")
+checkEqual(batteryPower(mA: nil).batteryOutputPowerW, nil, "missing B0AC and PPBR gives nil")
+checkEqual(batteryPower(mA: nil).batteryFlowState, .unavailable, "missing power is unavailable")
+checkEqual(batteryPower(mA: 315).batteryOutputPowerW, -3.67101, "charging (+mA) is negative output power")
+checkEqual(batteryPower(mA: 315).batteryFlowState, .charging, "charging state")
+checkEqual(batteryPower(mA: -1200).batteryOutputPowerW, 13.9848, "discharging (-mA) is positive output power")
+checkEqual(batteryPower(mA: -1200).batteryFlowState, .discharging, "discharging state")
+check((batteryPower(mA: Int16.min).batteryOutputPowerW ?? 0) > 380, "Int16.min negates cleanly without overflow")
+check(batteryPower(mA: -1).batteryOutputPowerW ?? 0 > 0, "small discharge still positive")
+checkEqual(batteryPower(mA: -1200, millivolts: 0).batteryOutputPowerW, 0.0, "zero voltage gives zero watts")
+checkEqual(batteryPower(mA: -1200, millivolts: nil, ppbr: 4.25).batteryOutputPowerW, Double(Float(4.25)),
+           "missing B0AV falls back to PPBR")
+checkEqual(batteryPower(mA: -1200, millivolts: nil).batteryOutputPowerW, nil, "missing B0AV and PPBR gives nil")
+checkEqual(batteryPower(mA: nil, ppbr: 0.691).batteryOutputPowerW, Double(Float(0.691)),
+           "missing B0AC falls back to PPBR watts")
+checkEqual(batteryPower(mA: nil, ppbr: 0.691).batteryFlowState, .discharging, "PPBR fallback discharging")
+checkEqual(batteryPower(mA: nil, ppbr: -8.0).batteryFlowState, .charging, "negative PPBR is charging")
+checkEqual(batteryPower(mA: nil, ppbr: -0.0).batteryOutputPowerW, 0.0, "negative zero PPBR normalised")
+checkEqual(batteryPower(mA: nil, ppbr: .nan).batteryOutputPowerW, nil, "NaN PPBR rejected")
+checkEqual(batteryPower(mA: nil, ppbr: .infinity).batteryOutputPowerW, nil, "infinite PPBR rejected")
+checkEqual(batteryPower(mA: -257).batteryOutputPowerW, 257.0 * 11.654 / 1000.0, "257 mA at 11.654 V")
+
+// MARK: - System total power (W)
+
+checkEqual(batteryPower(mA: nil, ppbr: 7.0, pstr: 26.603, pdtr: 20.0).systemTotalPowerW, Double(Float(26.603)),
+           "PSTR preferred over PDTR + PPBR")
+checkEqual(batteryPower(mA: nil, ppbr: 7.0, pdtr: 20.0).systemTotalPowerW, Double(Float(20.0)) + Double(Float(7.0)),
+           "missing PSTR falls back to PDTR + PPBR")
+checkEqual(batteryPower(mA: nil, pdtr: 20.0).systemTotalPowerW, nil, "missing PSTR and PPBR gives nil")
+checkEqual(batteryPower(mA: nil, ppbr: 7.0).systemTotalPowerW, nil, "missing PSTR and PDTR gives nil")
+checkEqual(batteryPower(mA: nil, pstr: -0.0).systemTotalPowerW, 0.0, "negative zero PSTR normalised")
+checkEqual(batteryPower(mA: nil, ppbr: 1.5, pstr: .nan, pdtr: 20.0).systemTotalPowerW, Double(Float(20.0)) + Double(Float(1.5)),
+           "NaN PSTR falls back to PDTR + PPBR")
+checkEqual(batteryPower(mA: nil, pstr: .infinity).systemTotalPowerW, nil, "infinite PSTR without fallback gives nil")
+checkEqual(batteryPower(mA: nil, pstr: 34.5).batteryFlowState, .unavailable, "total power alone does not imply battery flow")
 
 // MARK: - Sampler mapping
 
@@ -79,9 +117,10 @@ do {
     let s = sample { f in
         f.floats = ["TCDX": 53.448, "TCMz": 59.216, "TCMb": 70.748,
                     "F0Ac": 1528.598, "F0Mx": 4296, "F1Ac": 1643.468, "F1Mx": 4744,
-                    "ID0R": 0.685, "PDTR": 19.176]
+                    "ID0R": 0.685, "PDTR": 19.176, "PSTR": 26.603]
         f.u8s = ["FNum": 2]
         f.s16s = ["B0AC": 0]
+        f.u16s = ["B0AV": 11654]
     }
     checkEqual(s.socTemperatureC, Double(Float(53.448)), "TCDX preferred")
     checkEqual(s.socTemperatureKey, "TCDX", "TCDX key reported")
@@ -91,8 +130,10 @@ do {
     checkEqual(s.fans[0].actualRPM, Double(Float(1528.598)), "fan 1 actual")
     checkEqual(s.chargerInputCurrentA, Double(Float(0.685)), "charger current")
     checkEqual(s.chargerInputPowerW, Double(Float(19.176)), "charger power")
-    checkEqual(s.batteryOutputCurrentA, 0.0, "battery 0 mA")
+    checkEqual(s.systemTotalPowerW, Double(Float(26.603)), "system total power from PSTR")
+    checkEqual(s.batteryOutputPowerW, 0.0, "battery 0 mA")
     checkEqual(s.batteryFlowState, .idle, "idle flow state")
+    checkEqual(s.peakFanPercentage, 36, "peak fan percentage is the fastest fan")
 }
 
 do {
@@ -160,19 +201,33 @@ do {
 do {
     let s = sample { f in
         f.s16s = ["B0AC": -350]
+        f.u16s = ["B0AV": 11654]
         f.u8s = ["FNum": 0]
     }
-    checkEqual(s.batteryOutputCurrentA, 0.35, "discharging positive output")
+    checkEqual(s.batteryOutputPowerW, 0.35 * 11.654, "discharging positive output power")
     checkEqual(s.batteryFlowState, .discharging, "discharging state")
+    checkEqual(s.peakFanPercentage, nil, "no fans means no peak percentage")
 }
 
 do {
     let s = sample { f in
         f.s16s = ["B0AC": 350]
+        f.u16s = ["B0AV": 11654]
         f.u8s = ["FNum": 0]
     }
-    checkEqual(s.batteryOutputCurrentA, -0.35, "charging negative output")
+    checkEqual(s.batteryOutputPowerW, -0.35 * 11.654, "charging negative output power")
     checkEqual(s.batteryFlowState, .charging, "charging state")
+    checkEqual(s.batteryFlowState, .charging, "charging state is derived from power")
+}
+
+do {
+    let s = sample { f in
+        f.floats = ["F0Ac": 1000, "F0Mx": 2000, "F1Ac": 3000, "F1Mx": 4000, "PPBR": 0.691, "PSTR": 26.603]
+        f.u8s = ["FNum": 2]
+    }
+    checkEqual(s.peakFanPercentage, 75, "peak fan percentage picks the highest fan")
+    checkEqual(s.batteryOutputPowerW, Double(Float(0.691)), "live PPBR sample value")
+    checkEqual(s.systemTotalPowerW, Double(Float(26.603)), "live PSTR sample value")
 }
 
 // MARK: - Formatting
@@ -191,6 +246,22 @@ checkEqual(SensorFormat.amps(0.0, signed: true), "0.00 A", "zero unsigned plus")
 checkEqual(SensorFormat.amps(nil, signed: true), "—", "nil amps")
 checkEqual(SensorFormat.watts(19.176), "19.2 W", "watts format")
 checkEqual(SensorFormat.watts(nil), "—", "nil watts")
+checkEqual(SensorFormat.watts(-0.04), "0.0 W", "negative near-zero watts never prints a minus sign")
+checkEqual(SensorFormat.watts(-8.0, signed: true), "-8.0 W", "negative signed watts")
+checkEqual(SensorFormat.watts(0.35, signed: true), "+0.4 W", "positive signed watts")
+checkEqual(SensorFormat.watts(0.0, signed: true), "0.0 W", "zero unsigned plus")
+checkEqual(SensorFormat.watts(.infinity), "—", "infinite watts rejected")
+checkEqual(SensorFormat.menuBarWatts(26.603), "26.6W", "menu bar watts")
+checkEqual(SensorFormat.menuBarWatts(0.691), "0.7W", "menu bar watts rounds to 1 decimal")
+checkEqual(SensorFormat.menuBarWatts(-0.04), "0.0W", "menu bar watts normalises rounded negative zero")
+checkEqual(SensorFormat.menuBarWatts(nil), "—", "menu bar watts nil")
+checkEqual(SensorFormat.menuBarWatts(.nan), "—", "menu bar watts NaN")
+checkEqual(SensorFormat.menuBarAmps(Double(Float(0.685))), "0.69A", "menu bar amps")
+checkEqual(SensorFormat.menuBarAmps(-0.0), "0.00A", "menu bar amps negative zero")
+checkEqual(SensorFormat.menuBarAmps(nil), "—", "menu bar amps nil")
+checkEqual(SensorFormat.menuBarPercentage(36), "36%", "menu bar percentage")
+checkEqual(SensorFormat.menuBarPercentage(nil), "—", "menu bar percentage nil")
+checkEqual(SensorFormat.menuBarTemperature(-0.4), "0°", "menu bar temperature normalises rounded negative zero")
 checkEqual(SensorFormat.percentage(36), "36%", "percentage format")
 checkEqual(SensorFormat.percentage(nil), "—", "nil percentage")
 checkEqual(SensorFormat.rpm(1528.598), "1529 RPM", "rpm format")
@@ -204,6 +275,73 @@ checkEqual(SensorFormat.sensorName(forTemperatureKey: "TCMb"), "CPU Virtual Die 
 checkEqual(SensorFormat.sensorName(forTemperatureKey: nil), "传感器不可用", "missing name")
 checkEqual(SensorFormat.temperatureCelsius(.infinity), "—", "infinite temperature rejected")
 checkEqual(SensorFormat.menuBarTemperature(.nan), "—", "NaN temperature rejected")
+
+// MARK: - Menu bar settings
+
+let richSnapshot = SensorSnapshot(
+    socTemperatureC: 53.448, socTemperatureKey: "TCDX",
+    fans: [FanReading(index: 0, actualRPM: 1528.598, maxRPM: 4296),
+           FanReading(index: 1, actualRPM: 1643.468, maxRPM: 4744)],
+    chargerInputCurrentA: Double(Float(0.685)), chargerInputPowerW: 19.176,
+    batteryOutputPowerW: 0.0, systemTotalPowerW: 26.603)
+
+let emptySnapshot = SensorSnapshot(
+    socTemperatureC: nil, socTemperatureKey: nil, fans: [],
+    chargerInputCurrentA: nil, chargerInputPowerW: nil,
+    batteryOutputPowerW: nil, systemTotalPowerW: nil)
+
+checkEqual(MenuBarMetric.allCases.count, 6, "six selectable menu bar readings")
+checkEqual(MenuBarMetric.allCases.map(\.rawValue),
+           ["socTemperature", "chargerInputCurrent", "chargerInputPower",
+            "batteryOutputPower", "systemTotalPower", "fanSpeed"],
+           "stable raw values and canonical order")
+checkEqual(MenuBarMetric.allCases.map(\.title),
+           ["SoC 温度", "充电器输入电流", "充电器输入功率", "电池输出功率", "整机功耗", "风扇转速"],
+           "menu bar metric titles")
+
+checkEqual(MenuBarSettings.default.orderedMetrics, [.socTemperature], "default shows temperature only")
+checkEqual(MenuBarSettings.default.encoded, ["socTemperature"], "default encoded form")
+checkEqual(MenuBarSettings.default.title(for: richSnapshot), "53°", "default menu bar title")
+checkEqual(MenuBarSettings.default.tooltip(for: richSnapshot),
+           "SoC 温度 53.4 °C · 点击查看详情", "default tooltip")
+
+let allMetrics = MenuBarSettings(selection: Set(MenuBarMetric.allCases))
+checkEqual(allMetrics.orderedMetrics, MenuBarMetric.allCases, "all selected keeps canonical order")
+checkEqual(allMetrics.title(for: richSnapshot), "53° 0.69A 19.2W 0.0W 26.6W 36%", "full title composition")
+checkEqual(allMetrics.title(for: emptySnapshot), "— — — — — —", "unavailable metrics show em dashes")
+checkEqual(allMetrics.tooltip(for: richSnapshot),
+           "SoC 温度 53.4 °C · 充电器输入电流 0.69 A · 充电器输入功率 19.2 W · 电池输出功率 0.0 W · 整机功耗 26.6 W · 风扇转速 36% · 点击查看详情",
+           "full tooltip composition")
+
+let pair = MenuBarSettings(selection: [.fanSpeed, .systemTotalPower])
+checkEqual(pair.title(for: richSnapshot), "26.6W 36%", "selection order does not affect title order")
+checkEqual(pair.encoded, ["systemTotalPower", "fanSpeed"], "encoded follows canonical order")
+
+do {
+    checkEqual(MenuBarSettings.decode(nil), .default, "nil storage gives default")
+    checkEqual(MenuBarSettings.decode(["socTemperature", "fanSpeed"]).title(for: richSnapshot), "53° 36%",
+               "decode restores selected metrics")
+    checkEqual(MenuBarSettings.decode(["fanSpeed", "fanSpeed", "socTemperature"]), MenuBarSettings(selection: [.socTemperature, .fanSpeed]),
+               "duplicates collapse")
+    checkEqual(MenuBarSettings.decode(["nonsense", "fanSpeed"]).orderedMetrics, [.fanSpeed],
+               "unknown identifiers are ignored")
+    checkEqual(MenuBarSettings.decode(["nonsense"]), .default, "only unknown identifiers gives default")
+    checkEqual(MenuBarSettings.decode([]).orderedMetrics, [], "explicit empty selection is preserved")
+    checkEqual(MenuBarSettings.decode([]).title(for: richSnapshot), "", "empty selection has no title text")
+    checkEqual(MenuBarSettings.decode([]).tooltip(for: richSnapshot), "MacSysinfo · 点击查看详情",
+               "empty selection tooltip")
+    checkEqual(MenuBarSettings.decode(allMetrics.encoded).encoded, allMetrics.encoded, "encode/decode round-trip")
+}
+
+let withoutTemperature = MenuBarSettings.default.setting(.socTemperature, enabled: false)
+checkEqual(withoutTemperature.orderedMetrics, [], "temperature can be turned off")
+checkEqual(withoutTemperature.tooltip(for: richSnapshot), "MacSysinfo · 点击查看详情",
+           "tooltip without readings")
+checkEqual(withoutTemperature.setting(.fanSpeed, enabled: true).title(for: richSnapshot), "36%",
+           "fan percentage alone")
+checkEqual(allMetrics.setting(.socTemperature, enabled: false).setting(.socTemperature, enabled: true), allMetrics,
+           "setting is reversible")
+checkEqual(MenuBarSettings.default.title(for: emptySnapshot), "—", "unavailable temperature in menu bar")
 
 print("\(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
