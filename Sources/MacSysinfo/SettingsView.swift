@@ -141,7 +141,6 @@ private extension MenuBarMetric {
     var symbolName: String {
         switch self {
         case .socTemperature: return "thermometer.medium"
-        case .chargerInputCurrent: return "bolt.horizontal"
         case .chargerInputPower: return "powerplug"
         case .batteryOutputPower: return "battery.50"
         case .systemTotalPower: return "desktopcomputer"
@@ -162,6 +161,6 @@ private extension SensorSnapshot {
 
 extension Bundle {
     var shortVersion: String {
-        (object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.2"
+        (object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.3"
     }
 }

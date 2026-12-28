@@ -125,7 +125,7 @@ do {
     let s = sample { f in
         f.floats = ["TCDX": 53.448, "TCMz": 59.216, "TCMb": 70.748,
                     "F0Ac": 1528.598, "F0Mx": 4296, "F1Ac": 1643.468, "F1Mx": 4744,
-                    "ID0R": 0.685, "PDTR": 19.176, "PSTR": 26.603]
+                    "PDTR": 19.176, "PSTR": 26.603]
         f.u8s = ["FNum": 2]
         f.s16s = ["B0AC": 0]
         f.u16s = ["B0AV": 11654]
@@ -136,7 +136,6 @@ do {
     checkEqual(s.fans[0].percentage, 36, "fan 1 percentage")
     checkEqual(s.fans[1].percentage, 35, "fan 2 percentage")
     checkEqual(s.fans[0].actualRPM, Double(Float(1528.598)), "fan 1 actual")
-    checkEqual(s.chargerInputCurrentA, Double(Float(0.685)), "charger current")
     checkEqual(s.chargerInputPowerW, Double(Float(19.176)), "charger power")
     checkEqual(s.systemTotalPowerW, Double(Float(26.603)), "system total power from PSTR")
     checkEqual(s.batteryOutputPowerW, 0.0, "battery 0 mA")
@@ -199,10 +198,9 @@ do {
 
 do {
     let s = sample { f in
-        f.floats = ["ID0R": -0.0, "PDTR": -0.0]
+        f.floats = ["PDTR": -0.0]
         f.u8s = ["FNum": 0]
     }
-    checkEqual(SensorFormat.amps(s.chargerInputCurrentA), "0.00 A", "negative zero normalised")
     checkEqual(SensorFormat.watts(s.chargerInputPowerW), "0.0 W", "negative zero watts normalised")
 }
 
@@ -247,11 +245,6 @@ checkEqual(SensorFormat.temperatureCelsius(53.46), "53.5 °C", "temperature roun
 checkEqual(SensorFormat.menuBarTemperature(53.448), "53°", "menu bar temperature")
 checkEqual(SensorFormat.menuBarTemperature(53.6), "54°", "menu bar rounds")
 checkEqual(SensorFormat.menuBarTemperature(nil), "—", "menu bar nil")
-checkEqual(SensorFormat.amps(Double(Float(0.685))), "0.69 A", "amps format from SMC float")
-checkEqual(SensorFormat.amps(-0.315, signed: true), "-0.32 A", "negative signed amps")
-checkEqual(SensorFormat.amps(0.35, signed: true), "+0.35 A", "positive signed amps")
-checkEqual(SensorFormat.amps(0.0, signed: true), "0.00 A", "zero unsigned plus")
-checkEqual(SensorFormat.amps(nil, signed: true), "—", "nil amps")
 checkEqual(SensorFormat.watts(19.176), "19.2 W", "watts format")
 checkEqual(SensorFormat.watts(nil), "—", "nil watts")
 checkEqual(SensorFormat.watts(-0.04), "0.0 W", "negative near-zero watts never prints a minus sign")
@@ -264,9 +257,6 @@ checkEqual(SensorFormat.menuBarWatts(0.691), "0.7W", "menu bar watts rounds to 1
 checkEqual(SensorFormat.menuBarWatts(-0.04), "0.0W", "menu bar watts normalises rounded negative zero")
 checkEqual(SensorFormat.menuBarWatts(nil), "—", "menu bar watts nil")
 checkEqual(SensorFormat.menuBarWatts(.nan), "—", "menu bar watts NaN")
-checkEqual(SensorFormat.menuBarAmps(Double(Float(0.685))), "0.69A", "menu bar amps")
-checkEqual(SensorFormat.menuBarAmps(-0.0), "0.00A", "menu bar amps negative zero")
-checkEqual(SensorFormat.menuBarAmps(nil), "—", "menu bar amps nil")
 checkEqual(SensorFormat.menuBarPercentage(36), "36%", "menu bar percentage")
 checkEqual(SensorFormat.menuBarPercentage(nil), "—", "menu bar percentage nil")
 checkEqual(SensorFormat.menuBarTemperature(-0.4), "0°", "menu bar temperature normalises rounded negative zero")
@@ -359,26 +349,28 @@ let richSnapshot = SensorSnapshot(
     socTemperatureC: 53.448, socTemperatureKey: "TCDX",
     fans: [FanReading(index: 0, actualRPM: 1528.598, maxRPM: 4296),
            FanReading(index: 1, actualRPM: 1643.468, maxRPM: 4744)],
-    chargerInputCurrentA: Double(Float(0.685)), chargerInputPowerW: 19.176,
+    chargerInputPowerW: 19.176,
     batteryOutputPowerW: 0.0, systemTotalPowerW: 26.603,
     memoryPressurePercent: 37, swapUsedBytes: 824_967_168, swapTotalBytes: 2_147_483_648)
 
 let emptySnapshot = SensorSnapshot(
     socTemperatureC: nil, socTemperatureKey: nil, fans: [],
-    chargerInputCurrentA: nil, chargerInputPowerW: nil,
+    chargerInputPowerW: nil,
     batteryOutputPowerW: nil, systemTotalPowerW: nil,
     memoryPressurePercent: nil, swapUsedBytes: nil, swapTotalBytes: nil)
 
-checkEqual(MenuBarMetric.allCases.count, 8, "eight selectable menu bar readings")
+checkEqual(MenuBarMetric.allCases.count, 7, "seven selectable menu bar readings")
 checkEqual(MenuBarMetric.allCases.map(\.rawValue),
-           ["socTemperature", "chargerInputCurrent", "chargerInputPower",
-            "batteryOutputPower", "systemTotalPower", "fanSpeed",
+           ["socTemperature", "chargerInputPower", "batteryOutputPower",
+            "systemTotalPower", "fanSpeed",
             "memoryPressure", "swapUsed"],
            "stable raw values and canonical order")
 checkEqual(MenuBarMetric.allCases.map(\.title),
-           ["SoC 温度", "充电器输入电流", "充电器输入功率", "电池输出功率", "整机功耗", "风扇转速",
+           ["SoC 温度", "充电器输入功率", "电池输出功率", "整机功耗", "风扇转速",
             "内存压力", "Swap 使用量"],
            "menu bar metric titles")
+check(!MenuBarMetric.allCases.map(\.rawValue).contains("chargerInputCurrent"),
+      "charger input current is no longer a selectable reading")
 
 checkEqual(MenuBarSettings.default.orderedMetrics, [.socTemperature], "default shows temperature only")
 checkEqual(MenuBarSettings.default.encoded, ["socTemperature"], "default encoded form")
@@ -388,12 +380,12 @@ checkEqual(MenuBarSettings.default.tooltip(for: richSnapshot),
 
 let allMetrics = MenuBarSettings(selection: Set(MenuBarMetric.allCases))
 checkEqual(allMetrics.orderedMetrics, MenuBarMetric.allCases, "all selected keeps canonical order")
-checkEqual(allMetrics.title(for: richSnapshot), "53° 0.69A 19.2W 0.0W 26.6W 36% 37% 787MB",
+checkEqual(allMetrics.title(for: richSnapshot), "53° 19.2W 0.0W 26.6W 36% 37% 787MB",
            "full title composition")
-checkEqual(allMetrics.title(for: emptySnapshot), "— — — — — — — —",
+checkEqual(allMetrics.title(for: emptySnapshot), "— — — — — — —",
            "unavailable metrics show em dashes")
 checkEqual(allMetrics.tooltip(for: richSnapshot),
-           "SoC 温度 53.4 °C · 充电器输入电流 0.69 A · 充电器输入功率 19.2 W · 电池输出功率 0.0 W · 整机功耗 26.6 W · 风扇转速 36% · 内存压力 37% · Swap 使用量 786.8 MB / 2.0 GB · 点击查看详情",
+           "SoC 温度 53.4 °C · 充电器输入功率 19.2 W · 电池输出功率 0.0 W · 整机功耗 26.6 W · 风扇转速 36% · 内存压力 37% · Swap 使用量 786.8 MB / 2.0 GB · 点击查看详情",
            "full tooltip composition")
 
 let pair = MenuBarSettings(selection: [.fanSpeed, .systemTotalPower])
@@ -409,6 +401,10 @@ do {
     checkEqual(MenuBarSettings.decode(["nonsense", "fanSpeed"]).orderedMetrics, [.fanSpeed],
                "unknown identifiers are ignored")
     checkEqual(MenuBarSettings.decode(["nonsense"]), .default, "only unknown identifiers gives default")
+    checkEqual(MenuBarSettings.decode(["chargerInputCurrent"]), .default,
+               "a stored chargerInputCurrent id is treated as unknown and falls back to default")
+    checkEqual(MenuBarSettings.decode(["chargerInputCurrent", "fanSpeed"]).orderedMetrics, [.fanSpeed],
+               "a stored chargerInputCurrent id is ignored next to valid ids")
     checkEqual(MenuBarSettings.decode([]).orderedMetrics, [], "explicit empty selection is preserved")
     checkEqual(MenuBarSettings.decode([]).title(for: richSnapshot), "", "empty selection has no title text")
     checkEqual(MenuBarSettings.decode([]).tooltip(for: richSnapshot), "MacSysinfo · 点击查看详情",

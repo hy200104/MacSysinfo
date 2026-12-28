@@ -3,7 +3,6 @@ import Foundation
 /// Readings that can be shown next to the menu bar icon.
 public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
     case socTemperature
-    case chargerInputCurrent
     case chargerInputPower
     case batteryOutputPower
     case systemTotalPower
@@ -15,7 +14,6 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
     public var title: String {
         switch self {
         case .socTemperature: return "SoC 温度"
-        case .chargerInputCurrent: return "充电器输入电流"
         case .chargerInputPower: return "充电器输入功率"
         case .batteryOutputPower: return "电池输出功率"
         case .systemTotalPower: return "整机功耗"
@@ -30,8 +28,6 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .socTemperature:
             return SensorFormat.menuBarTemperature(snapshot.socTemperatureC)
-        case .chargerInputCurrent:
-            return SensorFormat.menuBarAmps(snapshot.chargerInputCurrentA)
         case .chargerInputPower:
             return SensorFormat.menuBarWatts(snapshot.chargerInputPowerW)
         case .batteryOutputPower:
@@ -52,8 +48,6 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .socTemperature:
             return SensorFormat.temperatureCelsius(snapshot.socTemperatureC)
-        case .chargerInputCurrent:
-            return SensorFormat.amps(snapshot.chargerInputCurrentA)
         case .chargerInputPower:
             return SensorFormat.watts(snapshot.chargerInputPowerW)
         case .batteryOutputPower:

@@ -97,9 +97,6 @@ struct MonitorView: View {
     private var powerCard: some View {
         let snapshot = model.snapshot
         return VStack(spacing: 0) {
-            MetricRow(title: "充电器输入电流",
-                      value: SensorFormat.amps(snapshot.chargerInputCurrentA))
-            Divider().opacity(0.5)
             MetricRow(title: "充电器输入功率",
                       value: SensorFormat.watts(snapshot.chargerInputPowerW))
             Divider().opacity(0.5)

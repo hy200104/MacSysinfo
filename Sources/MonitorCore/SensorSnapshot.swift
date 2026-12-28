@@ -45,7 +45,6 @@ public struct SensorSnapshot: Equatable, Sendable {
     /// Which AppleSMC key supplied the temperature, e.g. "TCDX".
     public let socTemperatureKey: String?
     public let fans: [FanReading]
-    public let chargerInputCurrentA: Double?
     public let chargerInputPowerW: Double?
     /// Battery output power in watts. Positive = battery supplying the
     /// system (discharging); negative = power flowing into the battery.
@@ -63,7 +62,6 @@ public struct SensorSnapshot: Equatable, Sendable {
     public init(socTemperatureC: Double?,
                 socTemperatureKey: String?,
                 fans: [FanReading],
-                chargerInputCurrentA: Double?,
                 chargerInputPowerW: Double?,
                 batteryOutputPowerW: Double?,
                 systemTotalPowerW: Double?,
@@ -73,7 +71,6 @@ public struct SensorSnapshot: Equatable, Sendable {
         self.socTemperatureC = socTemperatureC
         self.socTemperatureKey = socTemperatureKey
         self.fans = fans
-        self.chargerInputCurrentA = chargerInputCurrentA
         self.chargerInputPowerW = chargerInputPowerW
         self.batteryOutputPowerW = batteryOutputPowerW
         self.systemTotalPowerW = systemTotalPowerW

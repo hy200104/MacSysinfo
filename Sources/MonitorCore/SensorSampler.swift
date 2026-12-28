@@ -5,7 +5,7 @@ import Foundation
 /// AppleSMC key map (Apple Silicon):
 ///   SoC temperature     TCDX ("SoC Die Max"), falls back to TCMz / TCMb
 ///   Fans                FNum count, F<n>Ac actual RPM, F<n>Mx maximum RPM
-///   Charger input       ID0R current (A), PDTR input power (W)
+///   Charger input       PDTR input power (W)
 ///   Battery power       B0AC signed mA (positive = charging into battery)
 ///                       times B0AV battery voltage (mV), sign inverted so
 ///                       positive = supplying the system. Falls back to PPBR.
@@ -28,7 +28,6 @@ public final class SensorSampler {
     public func sample() -> SensorSnapshot {
         let (temperature, temperatureKey) = readSoCTemperature()
         let fans = readFans()
-        let inputCurrent = finite(source.readFloat("ID0R")).map { Double($0) }
         let inputPower = finite(source.readFloat("PDTR")).map { Double($0) }
         let batteryOutputPower = readBatteryOutputPower()
         let systemTotalPower = readSystemTotalPower(chargerInputPower: inputPower)
@@ -39,7 +38,6 @@ public final class SensorSampler {
             socTemperatureC: temperature,
             socTemperatureKey: temperatureKey,
             fans: fans,
-            chargerInputCurrentA: normalizedZero(inputCurrent),
             chargerInputPowerW: normalizedZero(inputPower),
             batteryOutputPowerW: batteryOutputPower,
             systemTotalPowerW: systemTotalPower,

@@ -32,24 +32,9 @@ public enum SensorFormat {
         return "\(posix(value, decimals: 1))W"
     }
 
-    /// Compact menu bar amps, e.g. "0.69A": two decimals, no space.
-    public static func menuBarAmps(_ value: Double?) -> String {
-        guard let value = value, value.isFinite else { return unavailable }
-        return "\(posix(value, decimals: 2))A"
-    }
-
     /// Compact menu bar percentage, e.g. "36%".
     public static func menuBarPercentage(_ value: Int?) -> String {
         percentage(value)
-    }
-
-    public static func amps(_ value: Double?, signed: Bool = false) -> String {
-        guard let value = value, value.isFinite else { return unavailable }
-        let text = posix(value, decimals: 2)
-        if signed && value > 0 {
-            return "+\(text) A"
-        }
-        return "\(text) A"
     }
 
     public static func watts(_ value: Double?, signed: Bool = false) -> String {
