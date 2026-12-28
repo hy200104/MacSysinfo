@@ -10,14 +10,19 @@ import Foundation
 ///                       times B0AV battery voltage (mV), sign inverted so
 ///                       positive = supplying the system. Falls back to PPBR.
 ///   System power        PSTR (W); falls back to PDTR + PPBR
+///
+/// Everything else (memory pressure, swap usage) comes from `MemoryReading`:
+/// `host_statistics64` + `hw.memsize` and `sysctl vm.swapusage`.
 public final class SensorSampler {
     private let source: SMCReading
+    private let memory: MemoryReading
 
     private static let socTemperatureKeys = ["TCDX", "TCMz", "TCMb"]
     private static let maxFanCount = 16
 
-    public init(source: SMCReading) {
+    public init(source: SMCReading, memory: MemoryReading = SystemMemoryReader()) {
         self.source = source
+        self.memory = memory
     }
 
     public func sample() -> SensorSnapshot {
@@ -27,6 +32,8 @@ public final class SensorSampler {
         let inputPower = finite(source.readFloat("PDTR")).map { Double($0) }
         let batteryOutputPower = readBatteryOutputPower()
         let systemTotalPower = readSystemTotalPower(chargerInputPower: inputPower)
+        let counters = memory.readCounters()
+        let swap = memory.readSwapUsage()
 
         return SensorSnapshot(
             socTemperatureC: temperature,
@@ -35,7 +42,10 @@ public final class SensorSampler {
             chargerInputCurrentA: normalizedZero(inputCurrent),
             chargerInputPowerW: normalizedZero(inputPower),
             batteryOutputPowerW: batteryOutputPower,
-            systemTotalPowerW: systemTotalPower
+            systemTotalPowerW: systemTotalPower,
+            memoryPressurePercent: counters.flatMap { MemoryMetrics.pressurePercent(from: $0) },
+            swapUsedBytes: swap?.usedBytes,
+            swapTotalBytes: swap?.totalBytes
         )
     }
 

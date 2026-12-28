@@ -146,6 +146,8 @@ private extension MenuBarMetric {
         case .batteryOutputPower: return "battery.50"
         case .systemTotalPower: return "desktopcomputer"
         case .fanSpeed: return "fanblades"
+        case .memoryPressure: return "memorychip"
+        case .swapUsed: return "arrow.left.arrow.right"
         }
     }
 }
@@ -160,6 +162,6 @@ private extension SensorSnapshot {
 
 extension Bundle {
     var shortVersion: String {
-        (object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1"
+        (object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.2"
     }
 }

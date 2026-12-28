@@ -8,6 +8,8 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
     case batteryOutputPower
     case systemTotalPower
     case fanSpeed
+    case memoryPressure
+    case swapUsed
 
     /// Name shown in settings and tooltips.
     public var title: String {
@@ -18,6 +20,8 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
         case .batteryOutputPower: return "电池输出功率"
         case .systemTotalPower: return "整机功耗"
         case .fanSpeed: return "风扇转速"
+        case .memoryPressure: return "内存压力"
+        case .swapUsed: return "Swap 使用量"
         }
     }
 
@@ -36,6 +40,10 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
             return SensorFormat.menuBarWatts(snapshot.systemTotalPowerW)
         case .fanSpeed:
             return SensorFormat.menuBarPercentage(snapshot.peakFanPercentage)
+        case .memoryPressure:
+            return SensorFormat.menuBarPercentage(snapshot.memoryPressurePercent)
+        case .swapUsed:
+            return SensorFormat.menuBarBytes(snapshot.swapUsedBytes)
         }
     }
 
@@ -54,6 +62,11 @@ public enum MenuBarMetric: String, CaseIterable, Hashable, Sendable {
             return SensorFormat.watts(snapshot.systemTotalPowerW)
         case .fanSpeed:
             return SensorFormat.percentage(snapshot.peakFanPercentage)
+        case .memoryPressure:
+            return SensorFormat.percentage(snapshot.memoryPressurePercent)
+        case .swapUsed:
+            return SensorFormat.swapUsage(usedBytes: snapshot.swapUsedBytes,
+                                          totalBytes: snapshot.swapTotalBytes)
         }
     }
 }

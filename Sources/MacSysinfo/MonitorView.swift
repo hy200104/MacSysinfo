@@ -21,6 +21,7 @@ struct MonitorView: View {
             header
             temperatureCard
             powerCard
+            memoryCard
             fanCard
             footer
         }
@@ -149,6 +150,38 @@ struct MonitorView: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Memory and swap
+
+    private var memoryCard: some View {
+        let snapshot = model.snapshot
+        return VStack(spacing: 0) {
+            MetricRow(title: "内存压力",
+                      value: SensorFormat.percentage(snapshot.memoryPressurePercent))
+            Divider().opacity(0.5)
+            MetricRow(title: "Swap 使用量",
+                      value: SensorFormat.swapUsage(usedBytes: snapshot.swapUsedBytes,
+                                                     totalBytes: snapshot.swapTotalBytes))
+            Divider().opacity(0.5)
+            HStack(spacing: 5) {
+                Image(systemName: "memorychip")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("内存压力 = 物理内存中不可立即回收的占比")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 3)
+        .background(cardShape.fill(cardFill))
+        .overlay(cardShape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
     }
 
     // MARK: - Fans

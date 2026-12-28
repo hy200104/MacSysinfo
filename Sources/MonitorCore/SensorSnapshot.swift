@@ -53,6 +53,12 @@ public struct SensorSnapshot: Equatable, Sendable {
     /// Whole-machine power draw in watts (`PSTR`): power the Mac takes from
     /// the charger and the battery, not counting power going into the battery.
     public let systemTotalPowerW: Double?
+    /// Memory pressure as a whole percentage (0...100). See
+    /// `MemoryMetrics.pressurePercent(from:)` for the definition.
+    public let memoryPressurePercent: Int?
+    /// Swap file usage in bytes (`sysctl vm.swapusage`).
+    public let swapUsedBytes: UInt64?
+    public let swapTotalBytes: UInt64?
 
     public init(socTemperatureC: Double?,
                 socTemperatureKey: String?,
@@ -60,7 +66,10 @@ public struct SensorSnapshot: Equatable, Sendable {
                 chargerInputCurrentA: Double?,
                 chargerInputPowerW: Double?,
                 batteryOutputPowerW: Double?,
-                systemTotalPowerW: Double?) {
+                systemTotalPowerW: Double?,
+                memoryPressurePercent: Int? = nil,
+                swapUsedBytes: UInt64? = nil,
+                swapTotalBytes: UInt64? = nil) {
         self.socTemperatureC = socTemperatureC
         self.socTemperatureKey = socTemperatureKey
         self.fans = fans
@@ -68,6 +77,9 @@ public struct SensorSnapshot: Equatable, Sendable {
         self.chargerInputPowerW = chargerInputPowerW
         self.batteryOutputPowerW = batteryOutputPowerW
         self.systemTotalPowerW = systemTotalPowerW
+        self.memoryPressurePercent = memoryPressurePercent
+        self.swapUsedBytes = swapUsedBytes
+        self.swapTotalBytes = swapTotalBytes
     }
 
     public var batteryFlowState: BatteryFlowState {

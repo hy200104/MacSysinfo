@@ -33,6 +33,14 @@ final class FakeSMC: SMCReading {
     func readU16(_ key: String) -> UInt16? { u16s[key] }
 }
 
+final class FakeMemory: MemoryReading {
+    var counters: MemoryCounters?
+    var swap: SwapUsage?
+
+    func readCounters() -> MemoryCounters? { counters }
+    func readSwapUsage() -> SwapUsage? { swap }
+}
+
 // MARK: - Fan percentage
 
 checkEqual(FanReading.percentage(actualRPM: 1528.598, maxRPM: 4296), 36, "real fan 1 rounds to 36%")
@@ -276,6 +284,75 @@ checkEqual(SensorFormat.sensorName(forTemperatureKey: nil), "传感器不可用"
 checkEqual(SensorFormat.temperatureCelsius(.infinity), "—", "infinite temperature rejected")
 checkEqual(SensorFormat.menuBarTemperature(.nan), "—", "NaN temperature rejected")
 
+// MARK: - Memory pressure
+
+func memoryCounters(totalPages: UInt64 = 1000, pageSize: UInt64 = 4096,
+                    active: UInt64 = 0, inactive: UInt64 = 0, free: UInt64 = 0,
+                    speculative: UInt64 = 0, wired: UInt64 = 0,
+                    compressed: UInt64 = 0) -> MemoryCounters {
+    MemoryCounters(totalBytes: totalPages * pageSize, pageSize: pageSize,
+                   activePages: active, inactivePages: inactive, freePages: free,
+                   speculativePages: speculative, wiredPages: wired,
+                   compressedPages: compressed)
+}
+
+checkEqual(MemoryMetrics.pressurePercent(
+    from: memoryCounters(active: 300, inactive: 200, free: 100, speculative: 50)), 35,
+    "pressure is the non-available share of physical memory")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: memoryCounters(active: 300, inactive: 200, free: 100, speculative: 50,
+                         wired: 200, compressed: 150)), 35,
+    "wired and compressed pages are already outside the available queues")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: memoryCounters(active: 400, inactive: 300, free: 200, speculative: 100)), 0,
+    "all pages available is 0%")
+checkEqual(MemoryMetrics.pressurePercent(from: memoryCounters()), 100,
+           "no available pages is 100%")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: memoryCounters(active: 900, inactive: 900, free: 900, speculative: 900)), 0,
+    "available pages above total clamp to 0%")
+checkEqual(MemoryMetrics.pressurePercent(from: memoryCounters(totalPages: 3, active: 2)), 33,
+           "one third used rounds down to 33%")
+checkEqual(MemoryMetrics.pressurePercent(from: memoryCounters(totalPages: 3, free: 1)), 67,
+           "two thirds used rounds up to 67%")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: memoryCounters(totalPages: 1048576, active: 333785, inactive: 330858,
+                         free: 5767, speculative: 2077)), 36,
+    "live page counts give 36% on the 16 GB reference machine")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: MemoryCounters(totalBytes: 0, pageSize: 4096, activePages: 0, inactivePages: 0,
+                         freePages: 0, speculativePages: 0, wiredPages: 0,
+                         compressedPages: 0)), nil, "zero total gives nil")
+checkEqual(MemoryMetrics.pressurePercent(
+    from: MemoryCounters(totalBytes: 4096, pageSize: 0, activePages: 0, inactivePages: 0,
+                         freePages: 0, speculativePages: 0, wiredPages: 0,
+                         compressedPages: 0)), nil, "zero page size gives nil")
+checkEqual(MemoryMetrics.pressurePercent(from: memoryCounters(totalPages: 0)), nil,
+           "buffer smaller than one page gives nil")
+
+// MARK: - Bytes and swap formatting
+
+checkEqual(SensorFormat.bytes(0), "0 B", "zero bytes")
+checkEqual(SensorFormat.bytes(512), "512 B", "bytes below 1 KB")
+checkEqual(SensorFormat.bytes(1024), "1.0 KB", "1 KB")
+checkEqual(SensorFormat.bytes(824_967_168), "786.8 MB", "swap used in MB")
+checkEqual(SensorFormat.bytes(2_147_483_648), "2.0 GB", "swap total in GB")
+checkEqual(SensorFormat.bytes(1 << 40), "1.0 TB", "1 TB")
+checkEqual(SensorFormat.menuBarBytes(824_967_168), "787MB", "menu bar swap used")
+checkEqual(SensorFormat.menuBarBytes(2_147_483_648), "2.0GB", "menu bar swap one decimal for GB")
+checkEqual(SensorFormat.menuBarBytes(0), "0B", "menu bar zero bytes")
+checkEqual(SensorFormat.menuBarBytes(1_500_000), "1MB", "menu bar megabytes rounded")
+checkEqual(SensorFormat.menuBarBytes(1536), "2KB", "menu bar kilobytes rounded")
+checkEqual(SensorFormat.menuBarBytes(nil), "—", "menu bar bytes nil")
+checkEqual(SensorFormat.swapUsage(usedBytes: 824_967_168, totalBytes: 2_147_483_648),
+           "786.8 MB / 2.0 GB", "swap usage used / total")
+checkEqual(SensorFormat.swapUsage(usedBytes: 0, totalBytes: 0), "0 B / 0 B",
+           "zero swap usage is still formatted")
+checkEqual(SensorFormat.swapUsage(usedBytes: nil, totalBytes: 2_147_483_648), "—",
+           "swap usage needs both used and total")
+checkEqual(SensorFormat.swapUsage(usedBytes: 1024, totalBytes: nil), "—",
+           "swap usage with only used is unavailable")
+
 // MARK: - Menu bar settings
 
 let richSnapshot = SensorSnapshot(
@@ -283,20 +360,24 @@ let richSnapshot = SensorSnapshot(
     fans: [FanReading(index: 0, actualRPM: 1528.598, maxRPM: 4296),
            FanReading(index: 1, actualRPM: 1643.468, maxRPM: 4744)],
     chargerInputCurrentA: Double(Float(0.685)), chargerInputPowerW: 19.176,
-    batteryOutputPowerW: 0.0, systemTotalPowerW: 26.603)
+    batteryOutputPowerW: 0.0, systemTotalPowerW: 26.603,
+    memoryPressurePercent: 37, swapUsedBytes: 824_967_168, swapTotalBytes: 2_147_483_648)
 
 let emptySnapshot = SensorSnapshot(
     socTemperatureC: nil, socTemperatureKey: nil, fans: [],
     chargerInputCurrentA: nil, chargerInputPowerW: nil,
-    batteryOutputPowerW: nil, systemTotalPowerW: nil)
+    batteryOutputPowerW: nil, systemTotalPowerW: nil,
+    memoryPressurePercent: nil, swapUsedBytes: nil, swapTotalBytes: nil)
 
-checkEqual(MenuBarMetric.allCases.count, 6, "six selectable menu bar readings")
+checkEqual(MenuBarMetric.allCases.count, 8, "eight selectable menu bar readings")
 checkEqual(MenuBarMetric.allCases.map(\.rawValue),
            ["socTemperature", "chargerInputCurrent", "chargerInputPower",
-            "batteryOutputPower", "systemTotalPower", "fanSpeed"],
+            "batteryOutputPower", "systemTotalPower", "fanSpeed",
+            "memoryPressure", "swapUsed"],
            "stable raw values and canonical order")
 checkEqual(MenuBarMetric.allCases.map(\.title),
-           ["SoC 温度", "充电器输入电流", "充电器输入功率", "电池输出功率", "整机功耗", "风扇转速"],
+           ["SoC 温度", "充电器输入电流", "充电器输入功率", "电池输出功率", "整机功耗", "风扇转速",
+            "内存压力", "Swap 使用量"],
            "menu bar metric titles")
 
 checkEqual(MenuBarSettings.default.orderedMetrics, [.socTemperature], "default shows temperature only")
@@ -307,10 +388,12 @@ checkEqual(MenuBarSettings.default.tooltip(for: richSnapshot),
 
 let allMetrics = MenuBarSettings(selection: Set(MenuBarMetric.allCases))
 checkEqual(allMetrics.orderedMetrics, MenuBarMetric.allCases, "all selected keeps canonical order")
-checkEqual(allMetrics.title(for: richSnapshot), "53° 0.69A 19.2W 0.0W 26.6W 36%", "full title composition")
-checkEqual(allMetrics.title(for: emptySnapshot), "— — — — — —", "unavailable metrics show em dashes")
+checkEqual(allMetrics.title(for: richSnapshot), "53° 0.69A 19.2W 0.0W 26.6W 36% 37% 787MB",
+           "full title composition")
+checkEqual(allMetrics.title(for: emptySnapshot), "— — — — — — — —",
+           "unavailable metrics show em dashes")
 checkEqual(allMetrics.tooltip(for: richSnapshot),
-           "SoC 温度 53.4 °C · 充电器输入电流 0.69 A · 充电器输入功率 19.2 W · 电池输出功率 0.0 W · 整机功耗 26.6 W · 风扇转速 36% · 点击查看详情",
+           "SoC 温度 53.4 °C · 充电器输入电流 0.69 A · 充电器输入功率 19.2 W · 电池输出功率 0.0 W · 整机功耗 26.6 W · 风扇转速 36% · 内存压力 37% · Swap 使用量 786.8 MB / 2.0 GB · 点击查看详情",
            "full tooltip composition")
 
 let pair = MenuBarSettings(selection: [.fanSpeed, .systemTotalPower])
@@ -342,6 +425,53 @@ checkEqual(withoutTemperature.setting(.fanSpeed, enabled: true).title(for: richS
 checkEqual(allMetrics.setting(.socTemperature, enabled: false).setting(.socTemperature, enabled: true), allMetrics,
            "setting is reversible")
 checkEqual(MenuBarSettings.default.title(for: emptySnapshot), "—", "unavailable temperature in menu bar")
+
+let memoryPair = MenuBarSettings(selection: [.swapUsed, .memoryPressure])
+checkEqual(memoryPair.title(for: richSnapshot), "37% 787MB",
+           "memory pressure and swap appear after the existing readings")
+checkEqual(memoryPair.encoded, ["memoryPressure", "swapUsed"],
+           "memory metrics are stored in canonical order")
+checkEqual(MenuBarSettings.decode(["memoryPressure", "swapUsed"]), memoryPair,
+           "memory selections decode")
+
+// MARK: - Sampler memory wiring
+
+do {
+    let fake = FakeSMC()
+    fake.u8s = ["FNum": 0]
+    let memory = FakeMemory()
+    memory.counters = memoryCounters(totalPages: 1000, active: 300, inactive: 200,
+                                     free: 100, speculative: 50)
+    memory.swap = SwapUsage(usedBytes: 824_967_168, totalBytes: 2_147_483_648)
+    let s = SensorSampler(source: fake, memory: memory).sample()
+    checkEqual(s.memoryPressurePercent, 35, "sampler maps memory pressure")
+    checkEqual(s.swapUsedBytes, 824_967_168, "sampler maps swap used bytes")
+    checkEqual(s.swapTotalBytes, 2_147_483_648, "sampler maps swap total bytes")
+}
+
+do {
+    let fake = FakeSMC()
+    fake.u8s = ["FNum": 0]
+    let s = SensorSampler(source: fake, memory: FakeMemory()).sample()
+    checkEqual(s.memoryPressurePercent, nil, "missing memory counters give nil pressure")
+    checkEqual(s.swapUsedBytes, nil, "missing swap gives nil used bytes")
+    checkEqual(s.swapTotalBytes, nil, "missing swap gives nil total bytes")
+    checkEqual(MenuBarSettings(selection: [.memoryPressure, .swapUsed]).title(for: s), "— —",
+               "unavailable memory readings show em dashes")
+}
+
+do {
+    let reader = SystemMemoryReader()
+    if let counters = reader.readCounters(),
+       let percent = MemoryMetrics.pressurePercent(from: counters) {
+        check((0...100).contains(percent), "live memory pressure is a 0...100 percentage")
+        check(counters.pageSize > 0 && counters.totalBytes > 0,
+              "live memory counters report page size and total")
+    }
+    if let swap = reader.readSwapUsage() {
+        check(swap.usedBytes <= swap.totalBytes, "live swap used never exceeds total")
+    }
+}
 
 print("\(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)
